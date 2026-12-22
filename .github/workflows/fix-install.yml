@@ -1,0 +1,37 @@
+name: fix-install
+on:
+  push:
+    paths:
+      - '.github/workflows/fix-install.yml'
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: rewrite install section
+        run: |
+          python3 - <<'PY'
+          p = 'README.md'
+          s = open(p, encoding='utf-8').read()
+          i = s.index('## 装')
+          j = s.index('---', i)
+          fence = '```'
+          new = ('## 装\n\n'
+                 '需要 Python 3.9 以上。**PyPI 包还没发，现在只有从仓库装这一条路。**\n\n'
+                 + fence + 'bash\n'
+                 'git clone https://github.com/cqxingtian/trader-behavior-checkup\n'
+                 'cd trader-behavior-checkup\n'
+                 'pip install -e .\n'
+                 + fence + '\n\n')
+          s = s[:i] + new + s[j:]
+          open(p, 'w', encoding='utf-8').write(s)
+          print(s[i:i+300])
+          PY
+          rm -f .github/workflows/fix-install.yml
+          git config user.name "cqxingtian"
+          git config user.email "cqxingtian@users.noreply.github.com"
+          git add -A
+          git commit -m "docs: 安装段落只保留仓库安装这一条路"
+          git push
