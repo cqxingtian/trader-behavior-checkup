@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trader-behavior-checkup"
-version = "0.2.0"
-description = "Import exchange fills, pair them into trades, then split gross, fees and exit timing. Past only."
+version = "0.3.0"
+description = "Import exchange fills, pair them into trades, then weigh gross, fees and net. Past only, five free tools."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"

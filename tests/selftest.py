@@ -68,16 +68,15 @@ async def call(sess, name, args):
     return text_of(await sess.call_tool(name, args))
 
 
-async def run_round(trades, bars, paid, expect, exports=None):
+async def run_round(trades, bars, expect, exports=None):
     env = dict(os.environ)
     env["PYTHONPATH"] = SRC + os.pathsep + env.get("PYTHONPATH", "")
     env["PYTHONIOENCODING"] = "utf-8"
-    env["CHECKUP_PAID"] = "1" if paid else "0"
     params = StdioServerParameters(command=PY, args=["-X", "utf8", "-m", "checkup"], env=env)
     base = dict(trades_path=trades, bars_dir=bars, exclude="")
 
     print("\n" + "=" * 66)
-    print("轮次：%s" % ("归因层已授权" if paid else "默认状态（未授权）"))
+    print("轮次：开源包（只有称重五项）")
     print("=" * 66)
 
     async with stdio_client(params) as (r, w):
@@ -85,10 +84,13 @@ async def run_round(trades, bars, paid, expect, exports=None):
             await sess.initialize()
             names = sorted(t.name for t in (await sess.list_tools()).tools)
             print("  挂上的工具：" + "、".join(names))
-            check("七个工具齐全", len(names) == 7, str(names))
+            check("五个工具齐全", len(names) == 5, str(names))
             check("工具名对得上", set(names) == {
                 "checkup_import", "checkup_scan", "checkup_score", "checkup_buckets",
-                "checkup_glossary", "checkup_hold_sweep", "checkup_entry_position"}, str(names))
+                "checkup_glossary"}, str(names))
+            check("归因两项不在包里",
+                  "checkup_hold_sweep" not in names and "checkup_entry_position" not in names,
+                  str(names))
 
             if exports:
                 raw = os.path.join(exports, "binance_trade_history.csv")
@@ -117,20 +119,7 @@ async def run_round(trades, bars, paid, expect, exports=None):
             check("分桶给出多空两侧", "多" in s and "空" in s)
 
             s = await call(sess, "checkup_glossary", {})
-            check("口径说明能读", "持 N 根" in s)
-
-            s = await call(sess, "checkup_hold_sweep", dict(base, mode="bars"))
-            if paid:
-                check("授权后机械持有出数字", "机械净" in s and "最好的一档" in s, s[:300])
-                check("机械对照给出 5 档", s.count("持 ") >= 5, s[:200])
-            else:
-                check("未授权时归因层不给数字", "机械净" not in s and "归因层" in s, s[:200])
-
-            s = await call(sess, "checkup_entry_position", base)
-            if paid:
-                check("授权后进场位置出中位", "中位" in s, s[:300])
-            else:
-                check("未授权时进场位置不给数字", "中位" not in s and "归因层" in s, s[:200])
+            check("口径说明能读", "比值" in s)
 
 
 def core_cli(trades, bars):
@@ -255,15 +244,14 @@ def main():
 
     core_cli(trades, bars)
     check_importers(exports)
-    asyncio.run(run_round(trades, bars, paid=False, expect=exp, exports=exports))
-    asyncio.run(run_round(trades, bars, paid=True, expect=exp))
+    asyncio.run(run_round(trades, bars, expect=exp, exports=exports))
 
     print("\n" + "=" * 66)
     print("通过 %d 项，失败 %d 项" % (len(PASS), len(FAIL)))
     if FAIL:
         print("失败项：" + "、".join(FAIL))
         return 1
-    print("全流程通过：造数据 → 独立对账 → 导入器还原手算答案 → 起服务 → 列工具 → 逐个调用 → 数字对得上 → 付费墙有效")
+    print("全流程通过：造数据 → 独立对账 → 导入器还原手算答案 → 起服务 → 列工具 → 逐个调用 → 数字对得上")
     return 0
 
 
