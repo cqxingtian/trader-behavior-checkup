@@ -1,0 +1,27 @@
+name: sync-0-3-0
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: github.event.head_commit.message == 'sync 0.3.0'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: fetch and extract
+        run: |
+          curl -fL "https://aka.doubaocdn.com/s/XP6vf923qp" -o pkg.tgz
+          tar xzf pkg.tgz -C .
+          ls -l src/checkup/server.py tests/selftest.py README.md pyproject.toml server.json
+      - name: commit and push
+        run: |
+          git config user.name "cqxingtian"
+          git config user.email "8066141@qq.com"
+          git rm -q .github/workflows/sync030.yml
+          git add -A
+          git commit -m "feat: 0.3.0 收窄到称重五项，删付费墙与归因工具 [skip ci]"
+          git push
