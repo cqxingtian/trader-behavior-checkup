@@ -18,9 +18,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 try:                                  # 作为包导入时走相对导入
-    from . import core
+    from . import core, importers
 except ImportError:                   # 单文件直接运行时走同目录导入
     import core
+    import importers
 
 try:                                  # 收款闸只在托管版里装；开源包没有这个模块
     import paygate as pg
@@ -138,6 +139,33 @@ def checkup_scan(trades_path: str, bars_dir: str = "", exclude: str = "") -> str
         lines.append("- 行情跳空检查：成交区间内没有异常跳空")
     lines.append("- 张数口径：用实际盈亏反推出每品种的有效张数比例，避免交易所张数口径不一致")
     return "\n".join(lines)
+
+
+@mcp.tool()
+def checkup_import(raw_path: str, exchange: str = "auto", out_path: str = "") -> str:
+    """把交易所导出的原始成交明细，转成后面几个工具能吃的文件。
+
+    raw_path: 交易所导出的文件（CSV / TSV / JSON）。币安 U 本位合约成交明细、
+              币安现货成交明细、Bybit 成交明细、OKX 成交明细都能直接认。
+    exchange: auto（默认，按表头自己判断）/ binance / bybit / okx / generic。
+    out_path: 配对结果写到哪。留空则写在原文件旁边，名字加 .trades.json。
+
+    为什么要有这一步：交易所导出的是逐笔成交，不是完整持仓。一笔买单可能拆成
+    好几次成交，平仓又是另外几次。这里按先进先出把它们配对成"开了又平了"的
+    一笔笔持仓，后面的持仓时长、离场对照才算得准。
+
+    认不出表头时，返回会给出通用模板的生成方法。
+    """
+    if out_path == "":
+        base = os.path.splitext(raw_path)[0]
+        out_path = base + ".trades.json"
+    try:
+        rep = importers.import_file(raw_path, exchange, out_path)
+    except FileNotFoundError:
+        return "读不到这个文件：%s\n检查路径，或者先用 python -m checkup.importers --template 生成模板。" % raw_path
+    except (ValueError, KeyError) as e:
+        return "导入失败：%s" % e
+    return importers.report_text(rep)
 
 
 @mcp.tool()
@@ -316,7 +344,8 @@ def main():
     """
     argv = sys.argv[1:]
     if any(a in ("-v", "--version") for a in argv):
-        print("trader-behavior-checkup 0.1.0（引擎口径 %s）" % core.VERSION)
+        print("trader-behavior-checkup 0.2.0（引擎口径 %s，导入器 %s）"
+              % (core.VERSION, importers.IMPORTER_VERSION))
         return
     if any(a in ("-h", "--help") for a in argv):
         print("交易者行为体检 · MCP stdio 服务\n"
@@ -327,7 +356,7 @@ def main():
               '  {"mcpServers": {"trader-checkup": {"command": "python", "args": ["-m", "checkup"],\n'
               '    "env": {"CHECKUP_BARS_DIR": "<4 小时 K 线缓存目录，可留空>"}}}}\n'
               "\n"
-              "免费层四项：checkup_scan / checkup_score / checkup_buckets / checkup_glossary\n"
+              "免费层五项：checkup_import / checkup_scan / checkup_score / checkup_buckets / checkup_glossary\n"
               "归因层两项：checkup_hold_sweep / checkup_entry_position（需 CHECKUP_PAID=1）\n"
               "\n"
               "自检：python -X utf8 tests/selftest.py\n")

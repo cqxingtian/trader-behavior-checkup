@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.cqxingtian/trader-behavior-checkup",
   "title": "Trader Behavior Checkup",
-  "description": "Split a trade history into gross, fees and exit timing. See where the money went. Past only.",
-  "version": "0.1.0",
+  "description": "Import exchange fills, pair them into trades, then split gross, fees and exit timing. Past only.",
+  "version": "0.2.0",
   "websiteUrl": "https://github.com/cqxingtian/trader-behavior-checkup",
   "repository": {
     "url": "https://github.com/cqxingtian/trader-behavior-checkup",

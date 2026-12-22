@@ -4,15 +4,17 @@
 不是单元测试。它做的是：
   1. 造一份假成交 + 假 K 线（不碰任何真人数据）
   2. 用独立代码（纯 csv 求和）另算一遍总账
-  3. 真起一个 MCP 服务，用真客户端把 6 个工具逐个调一遍
-  4. 核对工具吐出来的数字和第 2 步独立算的一致
-  5. 核对默认状态（未授权）下归因层确实不给数字，授权后给
+  3. 造三份「交易所导出格式」的假明细，让导入器还原同一组手算答案
+  4. 真起一个 MCP 服务，用真客户端把 7 个工具逐个调一遍
+  5. 核对工具吐出来的数字和第 2 步独立算的一致
+  6. 核对默认状态（未授权）下归因层确实不给数字，授权后给
 
     python -X utf8 tests/selftest.py
 退出码 0 = 全部通过。
 """
 import asyncio
 import csv
+import json
 import os
 import subprocess
 import sys
@@ -45,8 +47,11 @@ def money(x):
 def build_sample():
     subprocess.run([PY, "-X", "utf8", os.path.join(ROOT, "examples", "make_sample.py")],
                    check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
+    subprocess.run([PY, "-X", "utf8", os.path.join(ROOT, "examples", "make_exchange_exports.py")],
+                   check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
     d = os.path.join(ROOT, "examples", "sample")
-    return os.path.join(d, "trades_sample.csv"), os.path.join(d, "bars")
+    return (os.path.join(d, "trades_sample.csv"), os.path.join(d, "bars"),
+            os.path.join(d, "exports"))
 
 
 def independent_totals(path):
@@ -63,7 +68,7 @@ async def call(sess, name, args):
     return text_of(await sess.call_tool(name, args))
 
 
-async def run_round(trades, bars, paid, expect):
+async def run_round(trades, bars, paid, expect, exports=None):
     env = dict(os.environ)
     env["PYTHONPATH"] = SRC + os.pathsep + env.get("PYTHONPATH", "")
     env["PYTHONIOENCODING"] = "utf-8"
@@ -80,10 +85,22 @@ async def run_round(trades, bars, paid, expect):
             await sess.initialize()
             names = sorted(t.name for t in (await sess.list_tools()).tools)
             print("  挂上的工具：" + "、".join(names))
-            check("六个工具齐全", len(names) == 6, str(names))
+            check("七个工具齐全", len(names) == 7, str(names))
             check("工具名对得上", set(names) == {
-                "checkup_scan", "checkup_score", "checkup_buckets",
+                "checkup_import", "checkup_scan", "checkup_score", "checkup_buckets",
                 "checkup_glossary", "checkup_hold_sweep", "checkup_entry_position"}, str(names))
+
+            if exports:
+                raw = os.path.join(exports, "binance_trade_history.csv")
+                dst = os.path.join(exports, "mcp_imported.json")
+                s = await call(sess, "checkup_import", {"raw_path": raw, "out_path": dst})
+                check("导入工具认得出币安明细",
+                      "配对成完整持仓：%d 笔" % IMPORT_ANSWER["n"] in s, s[:300])
+                check("导入工具写出了文件", os.path.exists(dst), s[:300])
+                if os.path.exists(dst):
+                    s2 = await call(sess, "checkup_score", dict(base, trades_path=dst))
+                    check("导入结果能直接跑第一屏",
+                          money(IMPORT_ANSWER["net"]) in s2, s2[:300])
 
             s = await call(sess, "checkup_scan", base)
             check("数据体检跑通", "笔数" in s and "引擎版本" in s, s[:200])
@@ -127,16 +144,102 @@ def core_cli(trades, bars):
     check("引擎命令行能单独跑", p.returncode == 0 and "净" in out, out[-400:])
 
 
+# 手算答案（与 examples/make_exchange_exports.py 里的 EXPECTED 独立写一遍，
+# 故意不从那个模块 import，避免"用自己证明自己"）
+IMPORT_ANSWER = dict(n=5, gross=21.80, fee=-2.29, net=19.51, fills=9)
+
+
+def _env():
+    env = dict(os.environ)
+    env["PYTHONPATH"] = SRC + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
+def _run(args, **kw):
+    kw.setdefault("capture_output", True)
+    kw.setdefault("text", True)
+    kw.setdefault("env", _env())
+    kw.setdefault("cwd", ROOT)
+    return subprocess.run([PY, "-X", "utf8"] + args, **kw)
+
+
+def check_importers(exports):
+    """导入器：三份交易所格式 → 必须都还原成同一组已知答案。"""
+    print("\n" + "=" * 66)
+    print("导入器：三份交易所导出格式，还原同一组手算答案")
+    print("=" * 66)
+    print("  手算答案：%d 笔持仓 / 毛 %+.2f / 费 %+.2f / 净 %+.2f"
+          % (IMPORT_ANSWER["n"], IMPORT_ANSWER["gross"],
+             IMPORT_ANSWER["fee"], IMPORT_ANSWER["net"]))
+
+    outs = {}
+    for fname in ("binance_trade_history.csv", "bybit_trade.csv", "okx_fills.csv"):
+        src = os.path.join(exports, fname)
+        dst = os.path.join(exports, fname.replace(".csv", ".trades.json"))
+        p = _run(["-m", "checkup.importers", src, "--out", dst])
+        out = (p.stdout or "") + (p.stderr or "")
+        tag = fname.split("_")[0]
+        check("%s 认出格式并配对成功" % tag,
+              p.returncode == 0 and "配对成完整持仓：%d 笔" % IMPORT_ANSWER["n"] in out, out[-500:])
+        check("%s 对账无异常" % tag,
+              "对账差" not in out, out[-400:])
+        if not os.path.exists(dst):
+            check("%s 写出了结果文件" % tag, False, out[-300:])
+            continue
+        rows = json.load(open(dst, encoding="utf-8"))
+        g = round(sum(r["pnl"] for r in rows), 2)
+        f = round(sum(r["fee"] for r in rows), 2)
+        check("%s 笔数对得上" % tag, len(rows) == IMPORT_ANSWER["n"], str(len(rows)))
+        check("%s 毛/费/净与手算一致" % tag,
+              (g, f, round(g + f, 2)) == (IMPORT_ANSWER["gross"], IMPORT_ANSWER["fee"],
+                                          IMPORT_ANSWER["net"]),
+              "实得 %s / %s / %s" % (g, f, round(g + f, 2)))
+        eth = [r for r in rows if r["inst"].startswith("ETH")]
+        check("%s 空单方向是对的" % tag, bool(eth) and eth[0]["side"] == -1, str(eth[:1]))
+        splits = [r for r in rows if r["inst"].startswith("BTC") and r["open_px"] == 62000.0]
+        check("%s 一笔开仓拆成两段平仓" % tag, len(splits) == 2, str(len(splits)))
+        if len(splits) == 2:
+            check("%s 开仓手续费按数量摊到两段" % tag,
+                  abs((splits[0]["fee"] + splits[1]["fee"]) - (-0.30 - 0.20 - 0.13)) < 0.011,
+                  str([s["fee"] for s in splits]))
+        outs[fname] = dst
+
+    # 通用模板：自己生成、自己再读回来
+    tpl = os.path.join(exports, "template_generic.csv")
+    p = _run(["-m", "checkup.importers", "--template", "--out", tpl])
+    check("模板能生成", p.returncode == 0 and os.path.exists(tpl), (p.stdout or "")[-300:])
+    if os.path.exists(tpl):
+        dst = os.path.join(exports, "template_generic.trades.json")
+        p = _run(["-m", "checkup.importers", tpl, "--out", dst])
+        out = (p.stdout or "") + (p.stderr or "")
+        ok = p.returncode == 0 and os.path.exists(dst)
+        rows = json.load(open(dst, encoding="utf-8")) if ok else []
+        g = round(sum(r["pnl"] for r in rows), 2)
+        check("模板文件能被自己读回来", ok and len(rows) == 2, out[-400:])
+        check("模板示例毛利算对（24.00）", g == 24.0, str(g))
+
+    # 给引擎用：拿导入出来的文件跑一遍总账
+    if "binance_trade_history.csv" in outs:
+        p = _run(["-m", "checkup.core", outs["binance_trade_history.csv"]])
+        out = (p.stdout or "") + (p.stderr or "")
+        check("导入结果能直接喂给引擎",
+              p.returncode == 0 and "净 %+.2f" % IMPORT_ANSWER["net"] in out, out[-400:])
+    return outs
+
+
 def main():
-    trades, bars = build_sample()
+    trades, bars, exports = build_sample()
     print("假成交：%s" % trades)
     print("假 K 线：%s" % bars)
+    print("交易所格式样本：%s" % exports)
     exp = independent_totals(trades)
     print("独立求和：毛 %s / 费 %s / 净 %s" % exp)
     check("假数据笔数够用", os.path.getsize(trades) > 1000)
 
     core_cli(trades, bars)
-    asyncio.run(run_round(trades, bars, paid=False, expect=exp))
+    check_importers(exports)
+    asyncio.run(run_round(trades, bars, paid=False, expect=exp, exports=exports))
     asyncio.run(run_round(trades, bars, paid=True, expect=exp))
 
     print("\n" + "=" * 66)
@@ -144,7 +247,7 @@ def main():
     if FAIL:
         print("失败项：" + "、".join(FAIL))
         return 1
-    print("全流程通过：造数据 → 独立对账 → 起服务 → 列工具 → 逐个调用 → 数字对得上 → 付费墙有效")
+    print("全流程通过：造数据 → 独立对账 → 导入器还原手算答案 → 起服务 → 列工具 → 逐个调用 → 数字对得上 → 付费墙有效")
     return 0
 
 
