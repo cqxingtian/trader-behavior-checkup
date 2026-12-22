@@ -205,6 +205,22 @@ def check_importers(exports):
                   str([s["fee"] for s in splits]))
         outs[fname] = dst
 
+    # Bybit 另一种表头：价格列叫 Order Price
+    src = os.path.join(exports, "bybit_trade.csv")
+    alt = os.path.join(exports, "bybit_orderprice.csv")
+    with open(src, encoding="utf-8-sig", newline="") as f:
+        rd = list(csv.reader(f))
+    rd[0] = ["Order Price" if h == "Price" else h for h in rd[0]]
+    with open(alt, "w", encoding="utf-8-sig", newline="") as f:
+        csv.writer(f).writerows(rd)
+    dst = os.path.join(exports, "bybit_orderprice.trades.json")
+    p = _run(["-m", "checkup.importers", alt, "--out", dst])
+    out = (p.stdout or "") + (p.stderr or "")
+    rows = json.load(open(dst, encoding="utf-8")) if os.path.exists(dst) else []
+    g = round(sum(r["pnl"] for r in rows), 2)
+    check("表头写 Order Price 也认", len(rows) == IMPORT_ANSWER["n"], out[-400:])
+    check("Order Price 表头毛/费一致", g == IMPORT_ANSWER["gross"], str(g))
+
     # 通用模板：自己生成、自己再读回来
     tpl = os.path.join(exports, "template_generic.csv")
     p = _run(["-m", "checkup.importers", "--template", "--out", tpl])

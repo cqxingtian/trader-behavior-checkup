@@ -46,8 +46,10 @@ ALIASES = {
              "合约", "品种", "交易对", "币种", "合约名称"],
     "side": ["side", "方向", "买卖", "买卖方向", "tradeside", "orderside", "buysell"],
     "qty": ["qty", "quantity", "sz", "fillsz", "size", "vol", "volume",
-            "executedqty", "filledqty", "数量", "成交数量", "成交量", "成交张数"],
-    "px": ["price", "fillpx", "avgprice", "成交价格", "价格", "成交均价"],
+            "executedqty", "filledqty", "closedqty", "cumexecqty",
+            "数量", "成交数量", "成交量", "成交张数", "平仓数量"],
+    "px": ["price", "fillpx", "avgprice", "orderprice", "filledprice", "avgfillprice",
+           "execprice", "成交价格", "价格", "成交均价", "委托价格"],
     "ts": ["time", "date", "createdtime", "tradetime", "ordertime", "timestamp", "ts",
            "filledtime", "时间", "成交时间", "创建时间", "下单时间"],
     "fee": ["fee", "fees", "commission", "手续费", "tradingfee", "手续费金额"],
@@ -350,6 +352,13 @@ def import_file(path, exchange="auto", out_path=None):
             "导入器是给逐笔成交明细（一次成交一行）用的。")
     fills, source, bad = to_fills(headers, rows, exchange)
     trades, stats = build_trades(fills)
+
+    if not trades:
+        raise ValueError(
+            "读到 %d 笔成交，但一笔完整持仓都配不出来。\n"
+            "最常见的原因：这份文件只有「平仓盈亏」这一侧（每行都带平仓盈亏、没有开仓那一行），\n"
+            "配不出开仓价和持仓时长。回交易所改成导出「成交明细 / Trade History」再导入。\n"
+            "另一个原因：一个周期内只有开仓没有平仓（未平仓不计入结果）。" % len(fills))
 
     gross = sum(t["pnl"] for t in trades)
     fee = sum(t["fee"] for t in trades)

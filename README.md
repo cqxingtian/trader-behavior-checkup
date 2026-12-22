@@ -77,7 +77,7 @@ python -m checkup.importers 你的导出.csv --out trades.json
 | 来源 | 认什么 |
 |---|---|
 | 币安 U 本位合约 / 现货 | 成交明细导出（`Symbol` `Side` `Price` `Quantity` `Realized Profit` `Commission`），手续费是正数也认 |
-| Bybit | 成交明细 / 平仓盈亏导出（`Date` `Symbol` `Side` `Qty` `Price` `Fee` `Closed PnL`） |
+| Bybit | 成交明细（`Date` `Symbol` `Side` `Qty` `Price` / `Order Price` `Fee` `Closed PnL`）。**只导出「平仓盈亏」不行**——那一侧没有开仓，配不出持仓时长，工具会直接这么告诉你 |
 | OKX | 成交明细（`instId` `side` `fillSz` `fillPx` `fee` `ts`），秒/毫秒时间戳都认 |
 | 其他交易所 | 生成通用模板手填：`python -m checkup.importers --template` |
 
@@ -165,7 +165,7 @@ pip install mcp
 python -X utf8 tests/selftest.py
 ```
 
-期望结尾：`通过 55 项，失败 0 项`。
+期望结尾：`通过 57 项，失败 0 项`。
 
 ---
 
