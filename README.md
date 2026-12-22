@@ -30,7 +30,7 @@
 需要 Python 3.9 以上。
 
 ```bash
-pip install trader-behavior-checkup
+pip install -e .
 ```
 
 或者从本仓库装：
