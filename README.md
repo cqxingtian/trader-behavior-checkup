@@ -27,13 +27,7 @@
 
 ## 装
 
-需要 Python 3.9 以上。
-
-```bash
-pip install -e .
-```
-
-或者从本仓库装：
+需要 Python 3.9 以上。**PyPI 包还没发，现在只有从仓库装这一条路。**
 
 ```bash
 git clone https://github.com/cqxingtian/trader-behavior-checkup
